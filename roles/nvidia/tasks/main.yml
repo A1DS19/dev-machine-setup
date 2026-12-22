@@ -1,0 +1,7 @@
+---
+- name: Install NVIDIA packages from the Fedora Workstation third-party repository
+  become: true
+  ansible.builtin.dnf5:
+    name: [akmod-nvidia, xorg-x11-drv-nvidia-cuda]
+    enablerepo: [rpmfusion-nonfree-nvidia-driver]
+    state: present

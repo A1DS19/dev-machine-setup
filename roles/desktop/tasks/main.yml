@@ -1,0 +1,82 @@
+---
+- name: Add Google Chrome repo
+  become: true
+  ansible.builtin.yum_repository:
+    name: google-chrome
+    description: Google Chrome
+    baseurl: https://dl.google.com/linux/chrome/rpm/stable/x86_64
+    gpgkey: https://dl.google.com/linux/linux_signing_key.pub
+    gpgcheck: yes
+    enabled: true
+  register: chrome_source
+
+- name: Install Google Chrome
+  become: true
+  ansible.builtin.dnf5:
+    name: google-chrome-stable
+    state: present
+  when: not ansible_check_mode or not chrome_source.changed
+
+- name: Import Microsoft GPG key
+  become: true
+  ansible.builtin.rpm_key:
+    key: https://packages.microsoft.com/keys/microsoft.asc
+    state: present
+
+- name: Add VSCode repo
+  become: true
+  ansible.builtin.yum_repository:
+    name: vscode
+    description: Visual Studio Code
+    baseurl: https://packages.microsoft.com/yumrepos/vscode
+    gpgkey: https://packages.microsoft.com/keys/microsoft.asc
+    gpgcheck: yes
+    enabled: true
+  register: vscode_source
+
+- name: Install VSCode
+  become: true
+  ansible.builtin.dnf5:
+    name: code
+    state: present
+  when: not ansible_check_mode or not vscode_source.changed
+
+- name: Ensure Flatpak is present
+  become: true
+  ansible.builtin.dnf5:
+    name: flatpak
+    state: present
+  register: flatpak_package
+
+- name: Add Flathub remote
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
+    method: user
+  when: not ansible_check_mode or not flatpak_package.changed
+  register: flathub
+
+- name: Install Flatpak apps
+  community.general.flatpak:
+    name: "{{ item }}"
+    state: present
+    method: user
+  when: not ansible_check_mode or (not flatpak_package.changed and not flathub.changed)
+  loop:
+    - com.google.AndroidStudio # Android Studio
+    - com.getpostman.Postman  # Postman
+
+- name: Install optional DataGrip
+  community.general.flatpak:
+    name: com.jetbrains.DataGrip
+    method: user
+    state: present
+  when: install_datagrip | bool and not ansible_check_mode
+
+- name: Install VirtualBox from an enabled RPM Fusion repository
+  become: true
+  ansible.builtin.dnf5:
+    name: [VirtualBox, akmod-VirtualBox]
+    state: present
+  when: install_virtualbox | bool

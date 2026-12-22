@@ -1,0 +1,52 @@
+---
+user_home: "{{ ansible_facts['user_dir'] }}"
+username: "{{ ansible_facts['user_id'] }}"
+projects_dir: "{{ user_home }}/projects"
+local_bin: "{{ user_home }}/.local/bin"
+lazyvim_config_repo: https://github.com/A1DS19/lzvim-config.git
+ghostty_config_repo: https://github.com/A1DS19/ghostty-config.git
+generator_repo: https://github.com/A1DS19/generate-c-cpp-project.git
+esp_idf_version: v5.5.3
+esp_targets: [esp32]
+arduino_cores: ["arduino:avr"]
+dotnet_sdks: ["10.0"]
+zellij_auto_attach: false
+change_login_shell: false
+install_anaconda: false
+install_virtualbox: false
+install_datagrip: false
+# Optional vendor-supplied local STM32CubeCLT RPM. Accept ST's license before use.
+cubeclt_rpm: ""
+cubeclt_sha256: ""
+
+arduino_cli_release:
+  name: arduino-cli-v1.6.1
+  url: https://github.com/arduino/arduino-cli/releases/download/v1.6.1/arduino-cli_1.6.1_Linux_64bit.tar.gz
+  digest: sha256:dfc19ec8da960ac5ab8b527a8964ce1ba9252b29bf025971c496efc3294f24c4
+  files:
+  - arduino-cli
+starship_release:
+  name: starship-v1.28.1
+  url: https://github.com/starship/starship/releases/download/v1.28.1/starship-x86_64-unknown-linux-musl.tar.gz
+  digest: sha256:e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168
+  files:
+  - starship
+yazi_release:
+  name: yazi-v26.9.1
+  url: https://github.com/sxyazi/yazi/releases/download/v26.9.1/yazi-x86_64-unknown-linux-musl.zip
+  digest: sha256:9b9c39decccf8cb0ff53a7d637d38f8a79d93bbd0099f4ea9c619ef6bb392f5d
+  files:
+  - yazi-x86_64-unknown-linux-musl/yazi
+  - yazi-x86_64-unknown-linux-musl/ya
+mise_release:
+  name: mise-v2026.12.15
+  url: https://github.com/jdx/mise/releases/download/v2026.12.15/mise-v2026.12.15-linux-x64.tar.gz
+  digest: sha256:9dc994017cf6af3c8f73cd9ab06539bc76282561259d6b34af4577e36a08eaec
+  files:
+  - mise/bin/mise
+bun_release:
+  name: bun-bun-v1.5.0
+  url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
+  digest: sha256:a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+  files:
+  - bun-linux-x64/bun

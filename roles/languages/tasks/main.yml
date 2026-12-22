@@ -1,0 +1,87 @@
+---
+- name: Install user tooling prerequisites and requested .NET SDKs
+  become: true
+  ansible.builtin.dnf5:
+    name: "{{ ['git', 'uv', 'nodejs', 'npm', 'pnpm', 'tar', 'unzip', 'gcc'] + (dotnet_sdks | map('regex_replace', '^', 'dotnet-sdk-') | list) }}"
+    state: present
+
+- name: Install Rustup if there is no user toolchain
+  ansible.builtin.stat:
+    path: "{{ user_home }}/.cargo/bin/rustup"
+  register: user_rustup
+
+- name: Install Fedora Rustup
+  become: true
+  ansible.builtin.dnf5:
+    name: rustup
+    state: present
+  when: not user_rustup.stat.exists
+
+- name: Initialize the stable Rust toolchain
+  ansible.builtin.command:
+    argv: [/usr/bin/rustup-init, -y, --no-modify-path, --profile, minimal, --default-toolchain, stable]
+    creates: "{{ user_home }}/.cargo/bin/rustup"
+  when: not user_rustup.stat.exists
+
+- name: Install Bun
+  ansible.builtin.include_role:
+    name: release_binary
+    apply:
+      tags: [languages]
+  vars:
+    release: "{{ bun_release }}"
+
+- name: Install NVM without changing existing Node defaults
+  ansible.builtin.git:
+    repo: https://github.com/nvm-sh/nvm.git
+    version: v0.42.0
+    dest: "{{ user_home }}/.nvm"
+    update: false
+
+- name: Enable user binaries and NVM in both shells
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.{{ item }}rc"
+    marker: "# {mark} ANSIBLE MANAGED: USER RUNTIMES"
+    create: true
+    block: |
+      export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+      export NVM_DIR="$HOME/.nvm"
+      if ! command -v nvm >/dev/null && [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh"; fi
+  loop: [bash, zsh]
+
+- name: Install duplicate code checker for generated Git hooks
+  community.general.npm:
+    name: jscpd
+    version: "5.4.4"
+    global: true
+    executable: /usr/bin/npm
+  environment:
+    npm_config_prefix: "{{ user_home }}/.local"
+  when: not ansible_check_mode
+
+- name: Verify the duplication checker used by generated projects
+  ansible.builtin.command: "{{ local_bin }}/jscpd --version"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Install Anaconda on request
+  when: install_anaconda | bool
+  block:
+    - name: Verify the archived Anaconda installer
+      ansible.builtin.get_url:
+        url: https://repo.anaconda.com/archive/Anaconda3-2026.07-1-Linux-x86_64.sh
+        checksum: sha256:9f49042048e9a8220c1cddf9192054290724052d3b2a86f938f9f5edd911db8f
+        dest: "{{ user_home }}/.local/share/anaconda-installer.sh"
+        mode: '0600'
+
+    - name: Install in the account home
+      ansible.builtin.command:
+        argv: [bash, "{{ user_home }}/.local/share/anaconda-installer.sh", -b, -p, "{{ user_home }}/anaconda3"]
+        creates: "{{ user_home }}/anaconda3/bin/conda"
+
+    - name: Load Conda on demand without activating the base environment
+      ansible.builtin.blockinfile:
+        path: "{{ user_home }}/.{{ item }}rc"
+        marker: "# {mark} ANSIBLE MANAGED: CONDA"
+        block: '. "$HOME/anaconda3/etc/profile.d/conda.sh"'
+      loop: [bash, zsh]

@@ -1,0 +1,35 @@
+---
+- name: Create private versioned extraction directory
+  ansible.builtin.file:
+    path: "{{ user_home }}/.local/share/releases/{{ release.name }}"
+    state: directory
+    mode: '0700'
+  register: release_dir
+
+- name: Download and verify pinned release
+  ansible.builtin.get_url:
+    url: "{{ release.url }}"
+    checksum: "{{ release.digest }}"
+    dest: "{{ user_home }}/.local/share/releases/{{ release.name }}/{{ release.url | basename }}"
+    mode: '0600'
+  when: not ansible_check_mode or not release_dir.changed
+
+- name: Extract verified tools
+  ansible.builtin.unarchive:
+    src: "{{ user_home }}/.local/share/releases/{{ release.name }}/{{ release.url | basename }}"
+    dest: "{{ user_home }}/.local/share/releases/{{ release.name }}"
+    remote_src: true
+    creates: "{{ user_home }}/.local/share/releases/{{ release.name }}/{{ release.files[0] }}"
+  when: not ansible_check_mode
+
+- name: Install user commands
+  ansible.builtin.copy:
+    src: "{{ user_home }}/.local/share/releases/{{ release.name }}/{{ executable }}"
+    dest: "{{ local_bin }}/{{ executable | basename }}"
+    remote_src: true
+    mode: '0755'
+    backup: true
+  loop: "{{ release.files }}"
+  loop_control:
+    loop_var: executable
+  when: not ansible_check_mode
