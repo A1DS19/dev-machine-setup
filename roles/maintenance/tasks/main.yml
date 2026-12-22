@@ -1,0 +1,26 @@
+---
+- name: Install daily update dependencies
+  become: true
+  ansible.builtin.dnf5:
+    name: [dnf5-plugins, flatpak, fwupd, jq, util-linux, procps-ng, sudo]
+    state: present
+  tags: [packages]
+
+- name: Seed the editable updater without replacing local changes
+  ansible.builtin.copy:
+    src: daily_update.sh
+    dest: "{{ projects_dir }}/daily_update.sh"
+    mode: '0755'
+    force: false
+
+- name: Check for an existing system command
+  ansible.builtin.stat:
+    path: /usr/local/bin/daily_update
+  register: system_update
+
+- name: Link the user command on a fresh system
+  ansible.builtin.file:
+    src: "{{ projects_dir }}/daily_update.sh"
+    dest: "{{ local_bin }}/daily_update"
+    state: link
+  when: not system_update.stat.exists and not ansible_check_mode

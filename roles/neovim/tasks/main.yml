@@ -1,0 +1,36 @@
+---
+- name: Install editor dependencies
+  become: true
+  ansible.builtin.dnf5:
+    name: [neovim, git, gcc, gcc-c++, make, fd-find, ripgrep, fzf, lazygit, tree-sitter-cli, readline-devel, nodejs, npm, python3, unzip]
+    state: present
+  tags: [packages]
+
+- name: Inspect existing editor configuration without following links
+  ansible.builtin.stat:
+    path: "{{ user_home }}/.config/nvim"
+    follow: false
+  register: nvim_config
+
+- name: Preserve unrelated editor configurations
+  ansible.builtin.assert:
+    that:
+      - not nvim_config.stat.exists or (nvim_config.stat.islnk and nvim_config.stat.lnk_source == projects_dir + '/lzvim-config') or nvim_config.stat.isdir
+    fail_msg: Existing ~/.config/nvim points elsewhere. Review it before linking the checkout.
+
+- name: Select the existing checkout or the projects directory
+  ansible.builtin.set_fact:
+    nvim_checkout: "{{ user_home + '/.config/nvim' if nvim_config.stat.isdir | default(false) else projects_dir + '/lzvim-config' }}"
+
+- name: Clone only on initial setup and preserve local branches and edits
+  ansible.builtin.git:
+    repo: "{{ lazyvim_config_repo }}"
+    dest: "{{ nvim_checkout }}"
+    update: false
+
+- name: Link Neovim to the checkout
+  ansible.builtin.file:
+    path: "{{ user_home }}/.config/nvim"
+    src: "{{ nvim_checkout }}"
+    state: link
+  when: not (nvim_config.stat.isdir | default(false)) and not ansible_check_mode

@@ -1,0 +1,28 @@
+---
+- name: Check for obsolete eza COPR on previously configured hosts
+  ansible.builtin.stat:
+    path: /etc/yum.repos.d/_copr:copr.fedorainfracloud.org:alternateved:eza.repo
+  register: old_eza
+
+- name: Disable obsolete eza source without removing Fedora eza
+  become: true
+  community.general.ini_file:
+    path: /etc/yum.repos.d/_copr:copr.fedorainfracloud.org:alternateved:eza.repo
+    section: "copr:copr.fedorainfracloud.org:alternateved:eza"
+    option: enabled
+    value: "0"
+    no_extra_spaces: true
+  when: old_eza.stat.exists
+
+- name: Configure signed terminal repositories
+  become: true
+  ansible.builtin.yum_repository:
+    name: "copr:copr.fedorainfracloud.org:{{ item | replace('/', ':') }}"
+    file: "_copr:copr.fedorainfracloud.org:{{ item | replace('/', ':') }}"
+    description: "Fedora COPR {{ item }}"
+    baseurl: "https://download.copr.fedorainfracloud.org/results/{{ item }}/fedora-$releasever-$basearch/"
+    gpgkey: "https://download.copr.fedorainfracloud.org/results/{{ item }}/pubkey.gpg"
+    gpgcheck: true
+    enabled: true
+  loop: [scottames/ghostty, varlad/zellij]
+  when: "'all' in ansible_run_tags or 'terminal' in ansible_run_tags or 'repositories' in ansible_run_tags"

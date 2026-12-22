@@ -1,0 +1,6 @@
+---
+- name: Install KiCad with 3D models and offline documentation
+  become: true
+  ansible.builtin.dnf5:
+    name: [kicad, kicad-doc, kicad-packages3d]
+    state: present

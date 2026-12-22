@@ -1,0 +1,67 @@
+---
+- name: Install Node and npm for CLI tools
+  become: true
+  ansible.builtin.dnf5:
+    name: [nodejs, npm]
+    state: present
+
+- name: Detect existing CLI installations across user and system paths
+  ansible.builtin.shell: 'command -v {{ item.bin | quote }}'
+  environment:
+    PATH: "{{ local_bin }}:{{ ansible_facts['env']['PATH'] }}"
+  register: cli_paths
+  loop:
+    - { bin: codex, package: "@openai/codex", version: "0.179.0" }
+    - { bin: claude, package: "@anthropic-ai/claude-code", version: "2.1.354" }
+    - { bin: gemini, package: "@google/gemini-cli", version: "0.74.1" }
+  check_mode: false
+  changed_when: false
+  failed_when: cli_paths.rc not in [0, 1]
+
+- name: Install missing developer CLIs in the user prefix
+  community.general.npm:
+    name: "{{ item.item.package }}"
+    version: "{{ item.item.version }}"
+    global: true
+    executable: /usr/bin/npm
+  environment:
+    npm_config_prefix: "{{ user_home }}/.local"
+  loop: "{{ cli_paths.results }}"
+  loop_control:
+    label: "{{ item.item.bin }}"
+  when: item.rc == 1 and not ansible_check_mode
+
+- name: Check whether the official ChatGPT repository is already present
+  ansible.builtin.stat:
+    path: /etc/yum.repos.d/chatgpt.repo
+  register: chatgpt_repo
+
+- name: Bootstrap the official signed repository
+  become: true
+  when: not chatgpt_repo.stat.exists
+  vars:
+    key_file: RPM-GPG-KEY-chatgpt-3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4.asc
+  block:
+    - name: Install the public key from the verified Fedora package
+      ansible.builtin.copy:
+        src: "{{ key_file }}"
+        dest: "/etc/pki/rpm-gpg/{{ key_file }}"
+        mode: '0644'
+
+    - name: Enable ChatGPT with package and repository signature checks
+      ansible.builtin.yum_repository:
+        name: openai-chatgpt
+        file: chatgpt
+        description: ChatGPT
+        baseurl: https://persistent.oaistatic.com/codex-app-prod/linux/rpm/$basearch
+        gpgkey: "file:///etc/pki/rpm-gpg/{{ key_file }}"
+        gpgcheck: true
+        repo_gpgcheck: true
+        enabled: true
+
+- name: Install ChatGPT with DNF
+  become: true
+  ansible.builtin.dnf5:
+    name: chatgpt
+    state: present
+  when: chatgpt_repo.stat.exists or not ansible_check_mode

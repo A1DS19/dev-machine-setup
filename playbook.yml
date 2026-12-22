@@ -1,60 +1,37 @@
 ---
-# ─────────────────────────────────────────────
-#  Dev Machine Setup — Fedora Workstation
-#  Usage: ansible-playbook playbook.yml --ask-become-pass
-# ─────────────────────────────────────────────
-
-- name: System-level setup
-  hosts: local
-  become: true
-
-  tasks:
-    - name: DNF packages
-      include_tasks: tasks/dnf.yml
-
-    - name: Google Chrome
-      include_tasks: tasks/chrome.yml
-
-    - name: VSCode
-      include_tasks: tasks/vscode.yml
-
-    - name: Docker CE
-      include_tasks: tasks/docker.yml
-
-    - name: Arduino CLI
-      include_tasks: tasks/arduino-cli.yml
-
-    - name: C/C++ project generator
-      include_tasks: tasks/generate-c-cpp-project.yml
-
-- name: User-level setup
+- name: Configure a Fedora development workstation
   hosts: local
   become: false
-
-  vars:
-    user_home: "{{ ansible_env.HOME }}"
-    username: "{{ ansible_env.USER }}"
-    lazyvim_config_repo: "https://github.com/A1DS19/lzvim-config.git"
-    ghostty_config_repo: "https://github.com/A1DS19/ghostty-config.git"
-
-  tasks:
-    - name: Flatpak apps (DataGrip, Android Studio, Postman)
-      include_tasks: tasks/flatpaks.yml
-
-    - name: pnpm
-      include_tasks: tasks/pnpm.yml
-
-    - name: ESP-IDF
-      include_tasks: tasks/esp-idf.yml
-
-    - name: Anaconda
-      include_tasks: tasks/anaconda.yml
-
-    - name: LazyVim
-      include_tasks: tasks/lazyvim.yml
-
-    - name: AI CLIs (Claude, Gemini, Codex)
-      include_tasks: tasks/ai-clis.yml
-    
-    - name: Ghostty Terminal
-      include_tasks: tasks/terminal.yml
+  pre_tasks:
+    - name: Require the desktop account and a supported Fedora host
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Fedora'
+          - ansible_facts['distribution_major_version'] | int >= 44
+          - ansible_facts['architecture'] == 'x86_64'
+          - ansible_facts['user_uid'] | int != 0
+        fail_msg: Run as the desktop user on Fedora 44+ x86_64. Use --ask-become-pass for system tasks.
+      tags: [always]
+    - name: Create the user bin and configuration directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+      loop:
+        - "{{ local_bin }}"
+        - "{{ user_home }}/.config"
+        - "{{ user_home }}/.local/share"
+        - "{{ projects_dir }}"
+      tags: [always]
+  roles:
+    - { role: base, tags: [base] }
+    - { role: repositories, tags: [repositories, terminal, desktop, docker] }
+    - { role: terminal, tags: [terminal] }
+    - { role: languages, tags: [languages] }
+    - { role: neovim, tags: [neovim] }
+    - { role: embedded, tags: [embedded] }
+    - { role: electronics, tags: [electronics] }
+    - { role: ai, tags: [ai] }
+    - { role: docker, tags: [docker] }
+    - { role: desktop, tags: [desktop] }
+    - { role: maintenance, tags: [maintenance] }
+    - { role: nvidia, tags: [never, nvidia] }

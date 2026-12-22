@@ -1,0 +1,106 @@
+---
+- name: Install MCU toolchains and ESP-IDF prerequisites
+  become: true
+  ansible.builtin.dnf5:
+    name: [git, gcc, gcc-c++, cmake, ninja-build, ccache, python3, python3-pip, python3-devel,
+           python3-setuptools, flex, bison, gperf, dfu-util, libusb1, libusb1-devel, libffi-devel,
+           openssl-devel, minicom, screen, stlink, openocd, avr-gcc, avr-gcc-c++, avr-libc, tar, unzip,
+           arm-none-eabi-gcc-cs, arm-none-eabi-gcc-cs-c++, arm-none-eabi-newlib]
+    state: present
+
+- name: Allow serial access after the next login
+  become: true
+  ansible.builtin.user:
+    name: "{{ username }}"
+    groups: dialout
+    append: true
+
+- name: Install Arduino CLI
+  ansible.builtin.include_role:
+    name: release_binary
+    apply:
+      tags: [embedded]
+  vars:
+    release: "{{ arduino_cli_release }}"
+
+- name: Initialize Arduino CLI configuration
+  ansible.builtin.command:
+    argv: ["{{ local_bin }}/arduino-cli", config, init]
+    creates: "{{ user_home }}/.arduino15/arduino-cli.yaml"
+
+- name: Populate the Arduino board index on a clean installation
+  ansible.builtin.command:
+    argv: ["{{ local_bin }}/arduino-cli", core, update-index]
+    creates: "{{ user_home }}/.arduino15/package_index.json"
+
+- name: Install requested Arduino cores
+  ansible.builtin.command:
+    argv: ["{{ local_bin }}/arduino-cli", core, install, "{{ item }}"]
+    creates: "{{ user_home }}/.arduino15/packages/{{ item.split(':')[0] }}/hardware/{{ item.split(':')[1] }}"
+  loop: "{{ arduino_cores }}"
+
+- name: Obtain the complete generator checkout with templates and hooks
+  ansible.builtin.git:
+    repo: "{{ generator_repo }}"
+    dest: "{{ projects_dir }}/generate-c-cpp-project"
+    update: false
+
+- name: Provide generator commands from the editable user checkout
+  ansible.builtin.file:
+    dest: "{{ local_bin }}/generate-{{ item }}-project"
+    src: "{{ projects_dir }}/generate-c-cpp-project/generate-{{ item }}-project.sh"
+    state: link
+  loop: [c, cpp]
+  when: not ansible_check_mode
+
+- name: Create ESP workspace
+  ansible.builtin.file:
+    path: "{{ user_home }}/esp"
+    state: directory
+
+- name: Install ESP-IDF on first use and preserve existing project SDKs
+  ansible.builtin.git:
+    repo: https://github.com/espressif/esp-idf.git
+    dest: "{{ user_home }}/esp/esp-idf"
+    version: "{{ esp_idf_version }}"
+    recursive: true
+    update: false
+
+- name: Install ESP tooling for the selected target set
+  ansible.builtin.command:
+    argv: ["{{ user_home }}/esp/esp-idf/install.sh", "{{ esp_targets | join(',') }}"]
+    creates: "{{ user_home }}/.espressif/.setup-{{ esp_idf_version }}-{{ esp_targets | join('-') }}"
+  register: esp_install
+
+- name: Remember successful SDK provisioning
+  ansible.builtin.copy:
+    dest: "{{ user_home }}/.espressif/.setup-{{ esp_idf_version }}-{{ esp_targets | join('-') }}"
+    content: "{{ esp_idf_version }}\n"
+    mode: '0600'
+  when: esp_install.changed and not ansible_check_mode
+
+- name: Add ESP environment shortcut
+  ansible.builtin.lineinfile:
+    path: "{{ user_home }}/.{{ item }}rc"
+    line: 'alias get_idf=". $HOME/esp/esp-idf/export.sh"'
+    create: true
+  loop: [bash, zsh]
+
+- name: Install a locally supplied ST toolchain
+  when: cubeclt_rpm | length > 0
+  block:
+    - name: Read installer digest
+      ansible.builtin.stat:
+        path: "{{ cubeclt_rpm }}"
+        checksum_algorithm: sha256
+      register: vendor_package
+
+    - name: Require the expected installer digest
+      ansible.builtin.assert:
+        that: vendor_package.stat.checksum | default('missing') == cubeclt_sha256
+
+    - name: Install STM32CubeCLT
+      become: true
+      ansible.builtin.dnf5:
+        name: "{{ cubeclt_rpm }}"
+        state: present

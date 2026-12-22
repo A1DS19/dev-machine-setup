@@ -1,0 +1,159 @@
+---
+- name: Install shell, desktop terminal and system tools
+  become: true
+  ansible.builtin.dnf5:
+    name: [ghostty, zellij, zsh, fzf, zoxide, eza, bat, btop, git-delta, lazygit, ncdu, glow, atuin, ffmpegthumbnailer, unar, poppler-utils, ImageMagick, jetbrains-mono-fonts, fontconfig, zsh-autosuggestions, zsh-syntax-highlighting, direnv, tldr, git, unzip, tar]
+    state: present
+
+- name: Install pinned terminal utilities
+  ansible.builtin.include_role:
+    name: release_binary
+    apply:
+      tags: [terminal]
+  loop: ["{{ starship_release }}", "{{ yazi_release }}", "{{ mise_release }}"]
+  loop_control:
+    loop_var: release
+
+- name: Create terminal directories
+  ansible.builtin.file:
+    state: directory
+    path: "{{ item }}"
+  loop:
+    - "{{ user_home }}/.local/share/fonts/NerdFonts"
+    - "{{ user_home }}/.config/ghostty"
+    - "{{ user_home }}/.zsh"
+
+- name: Download verified JetBrains Mono Nerd Font
+  ansible.builtin.get_url:
+    url: https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.zip
+    checksum: sha256:fab782a66f7d3019da64f6572db9fc5d3a4bcb19f9fa13e2d8a62e3693d6396e
+    dest: "{{ user_home }}/.local/share/JetBrainsMono-3.5.1.zip"
+    mode: '0644'
+
+- name: Install fonts
+  ansible.builtin.unarchive:
+    src: "{{ user_home }}/.local/share/JetBrainsMono-3.5.1.zip"
+    dest: "{{ user_home }}/.local/share/fonts/NerdFonts"
+    remote_src: true
+    creates: "{{ user_home }}/.local/share/fonts/NerdFonts/JetBrainsMonoNerdFont-Regular.ttf"
+  when: not ansible_check_mode
+  notify: Refresh user fonts
+
+- name: Select Zsh only when requested
+  become: true
+  ansible.builtin.user:
+    name: "{{ username }}"
+    shell: /bin/zsh
+  when: change_login_shell | bool
+
+- name: Install Zsh autocomplete and Ghostty configuration once
+  ansible.builtin.git:
+    repo: "{{ item.repo }}"
+    dest: "{{ user_home }}/{{ item.dest }}"
+    update: false
+  loop:
+    - { repo: "https://github.com/marlonrichert/zsh-autocomplete.git", dest: .zsh/zsh-autocomplete }
+    - { repo: "{{ ghostty_config_repo }}", dest: .local/share/ghostty-config }
+
+- name: Link Ghostty without replacing an existing file
+  ansible.builtin.file:
+    src: "{{ user_home }}/.local/share/ghostty-config/config"
+    dest: "{{ user_home }}/.config/ghostty/config"
+    state: link
+  when: not ansible_check_mode
+
+- name: Add aliases and tool inits to .zshrc
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.zshrc"
+    create: true
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED: TERMINAL TOOLS"
+    block: |
+      export PATH="$HOME/.local/bin:$PATH"
+      # Better defaults
+      alias ls='eza --icons --group-directories-first'
+      alias cat='bat --paging=never'
+      alias cd='z'
+      alias lg='lazygit'
+      alias y='yazi'
+      alias du='ncdu'
+
+      # Prompt & Navigation
+      eval "$(starship init zsh)"
+      eval "$(zoxide init zsh)"
+      eval "$(atuin init zsh)"
+
+# 9. Configure git to use delta for diffs
+- name: Set delta as git pager
+  community.general.git_config:
+    name: core.pager
+    value: delta
+    scope: global
+
+- name: Configure delta in git
+  community.general.git_config:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    scope: global
+  loop:
+    - { name: "interactive.diffFilter", value: "delta --color-only" }
+    - { name: "delta.navigate",         value: "true" }
+    - { name: "delta.dark",             value: "true" }
+    - { name: "delta.line-numbers",     value: "true" }
+    - { name: "merge.conflictstyle",    value: "diff3" }
+    - { name: "diff.colorMoved",        value: "default" }
+
+
+- name: Source zsh-autocomplete in .zshrc (must be first – before compinit and other plugins)
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.zshrc"
+    create: true
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED: ZSH AUTOCOMPLETE"
+    insertbefore: BOF
+    block: |
+      # zsh-autocomplete – real-time dropdown completions (must be sourced before everything else)
+      source ~/.zsh/zsh-autocomplete/zsh-autocomplete.plugin.zsh
+
+- name: Source zsh autocompletion plugins in .zshrc
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.zshrc"
+    create: true
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED: ZSH PLUGINS"
+    block: |
+      # zsh-autosuggestions – fish-like inline suggestions
+      source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+      ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+      ZSH_AUTOSUGGEST_USE_ASYNC=true
+      bindkey '^ ' autosuggest-accept   # Ctrl+Space to accept suggestion
+
+      # direnv – auto-load .env files per directory
+      eval "$(direnv hook zsh)"
+
+      # zsh-syntax-highlighting – real-time command colouring (must be last)
+      source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+- name: Add tldr, mise inits to .zshrc
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.zshrc"
+    create: true
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED: EXTRA TOOLS"
+    block: |
+      # mise – per-project runtime versions (node, python, ruby, etc.)
+      eval "$(~/.local/bin/mise activate zsh)"
+
+
+- name: Auto-attach zellij session in .zshrc (restores tabs on Ghostty open)
+  ansible.builtin.blockinfile:
+    path: "{{ user_home }}/.zshrc"
+    create: true
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED: ZELLIJ"
+    block: |
+      # zellij – immediately replace shell with zellij on every terminal open
+      if [[ -o interactive && -z "$ZELLIJ" && -z "$SSH_CONNECTION" ]]; then
+        exec zellij attach --create main
+      fi
+  when: zellij_auto_attach | bool

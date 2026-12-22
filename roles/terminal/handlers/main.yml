@@ -1,0 +1,3 @@
+---
+- name: Refresh user fonts
+  ansible.builtin.command: fc-cache -f
